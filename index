@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Trimurti AI — Research & Creative Assistant</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  </head>
+
+  <body class="bg-gray-100">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      function TrimurtiPreview() {
+        const [user, setUser] = useState(null);
+        const [query, setQuery] = useState('');
+        const [messages, setMessages] = useState([
+          { who: 'assistant', text: '<strong>Welcome to Trimurti AI</strong><br/>Ask anything — I’ll summarize and cite trusted sources.' }
+        ]);
+        const [loading, setLoading] = useState(false);
+        const [suggestedQuestions, setSuggestedQuestions] = useState([]);
+        const [memory, setMemory] = useState([]);
+        const [mode, setMode] = useState('research'); // research | creative
+
+        const allQuestions = [
+          'What is CRISPR and how does it work?',
+          'Explain quantum computing simply',
+          'How are vaccines made?',
+          'What causes global warming?',
+          'How do neural networks learn?',
+          'What is blockchain used for?',
+          'Explain black holes',
+          'What are gravitational waves?',
+          'How does AI impact healthcare?',
+          'What is climate change mitigation?'
+        ];
+
+        useEffect(() => {
+          shuffleQuestions();
+        }, []);
+
+        function shuffleQuestions() {
+          const shuffled = [...allQuestions].sort(() => 0.5 - Math.random()).slice(0, 5);
+          setSuggestedQuestions(shuffled);
+        }
+
+        function loginUser(email) {
+          if (!email) return alert('Please enter an email');
+          setUser({ email, name: email.split('@')[0] });
+        }
+
+        async function ask(customQuery) {
+          const q = (customQuery || query || '').trim();
+          if (!q) return;
+          setMessages(m => [...m, { who: 'user', text: escapeHtml(q) }]);
+          setMemory(mem => [...new Set([...mem, q])]);
+          setQuery('');
+          setLoading(true);
+
+          if (mode === 'creative') {
+            const creativeAnswer = `
+              <strong>Creative Summary</strong><br/>
+              "${escapeHtml(q)}" is an intriguing topic! Here's a simplified explanation: 
+              This field is rapidly evolving — new research is expanding what we know every day.
+              <br/><em>For deeper facts, switch to Research Mode.</em>`;
+            setTimeout(() => {
+              setMessages(m => [...m, { who: 'assistant', text: creativeAnswer }]);
+              setLoading(false);
+            }, 900);
+            return;
+          }
+
+          try {
+            const searchUrl = \`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=\${encodeURIComponent(q)}&utf8=&format=json&origin=*\`;
+            const sresp = await fetch(searchUrl);
+            const sjson = await sresp.json();
+            const hits = (sjson?.query?.search || []).slice(0, 3);
+
+            if (!hits.length) {
+              const fallback = {
+                text: \`<strong>No direct Wikipedia results</strong><br/>Try these sources:\`,
+                sources: [
+                  { title: 'Wikipedia Search', url: \`https://en.wikipedia.org/wiki/Special:Search?search=\${encodeURIComponent(q)}\` },
+                  { title: 'Google Scholar', url: \`https://scholar.google.com/scholar?q=\${encodeURIComponent(q)}\` }
+                ]
+              };
+              setMessages(m => [...m, { who: 'assistant', ...fallback }]);
+              setLoading(false);
+              return;
+            }
+
+            const title = hits[0].title;
+            const summaryUrl = \`https://en.wikipedia.org/api/rest_v1/page/summary/\${encodeURIComponent(title)}\`;
+            const presp = await fetch(summaryUrl);
+            const pjson = await presp.json();
+
+            const summaryText = pjson.extract_html || escapeHtml(pjson.extract || '');
+            const pageUrl = pjson.content_urls?.desktop?.page;
+            const more = hits.slice(1).map(h => ({ title: h.title, url: \`https://en.wikipedia.org/?curid=\${h.pageid}\` }));
+            const extra = [{ title: 'Google Scholar', url: \`https://scholar.google.com/scholar?q=\${encodeURIComponent(q)}\` }];
+
+            setMessages(m => [
+              ...m,
+              {
+                who: 'assistant',
+                text: \`<strong>\${title}</strong><br/>\${summaryText}\`,
+                sources: [{ title: \`Wikipedia — \${title}\`, url: pageUrl }, ...more, ...extra]
+              }
+            ]);
+          } catch (err) {
+            console.error(err);
+            setMessages(m => [...m, { who: 'assistant', text: 'Error fetching data. Try again.' }]);
+          } finally {
+            setLoading(false);
+            shuffleQuestions();
+          }
+        }
+
+        function escapeHtml(str) {
+          return (str + '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        // 🎤 Voice Input
+        function handleVoice() {
+          const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+          recognition.lang = 'en-US';
+          recognition.start();
+          recognition.onresult = e => {
+            const transcript = e.results[0][0].transcript;
+            setQuery(transcript);
+            ask(transcript);
+          };
+        }
+
+        if (!user) {
+          return (
+            <div className="h-screen flex items-center justify-center bg-gradient-to-br from-indigo-200 via-purple-200 to-pink-200">
+              <div className="bg-white shadow-xl rounded-2xl p-8 w-96 text-center">
+                <h1 className="text-3xl font-extrabold text-indigo-700 mb-4">Trimurti AI</h1>
+                <p className="text-gray-600 mb-6">Enter your email to begin</p>
+                <input id="login-email" type="email" placeholder="Email" className="border p-3 w-full rounded mb-4" />
+                <button onClick={() => loginUser(document.getElementById('login-email').value)} className="w-full py-3 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition">Continue</button>
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-pink-50 p-6 flex flex-col items-center">
+            <div className="w-full max-w-6xl">
+              <header className="flex items-center justify-between mb-4">
+                <h1 className="text-2xl font-bold text-indigo-700">Trimurti AI</h1>
+                <div className="flex items-center gap-3">
+                  <select value={mode} onChange={e => setMode(e.target.value)} className="border p-2 rounded text-sm">
+                    <option value="research">🔬 Research Mode</option>
+                    <option value="creative">✨ Creative Mode</option>
+                  </select>
+                  <button onClick={() => setUser(null)} className="px-3 py-1 bg-rose-500 text-white rounded">Logout</button>
+                </div>
+              </header>
+
+              <div className="grid md:grid-cols-3 gap-4">
+                <aside className="bg-white rounded-xl shadow p-4">
+                  <h2 className="font-semibold text-gray-700 mb-2">Suggested Questions</h2>
+                  <ul className="space-y-2">
+                    {suggestedQuestions.map((q, i) => (
+                      <li key={i} className="text-indigo-600 cursor-pointer hover:underline" onClick={() => ask(q)}>{q}</li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-6">
+                    <h2 className="font-semibold text-gray-700 mb-2">Your Research Memory</h2>
+                    <ul className="space-y-1 text-sm text-gray-600">
+                      {memory.slice(-5).map((m, i) => (
+                        <li key={i}>• {m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </aside>
+
+                <main className="md:col-span-2 bg-white rounded-xl shadow p-4 flex flex-col">
+                  <div className="flex-1 overflow-y-auto mb-4">
+                    {messages.map((m, i) => (
+                      <div key={i} className={\`mb-4 \${m.who === 'user' ? 'text-right' : ''}\`}>
+                        <div className={\`inline-block p-3 rounded-xl \${m.who === 'user' ? 'bg-indigo-100' : 'bg-gray-50'}\`} dangerouslySetInnerHTML={{ __html: m.text }} />
+                        {m.sources && (
+                          <ul className="text-sm mt-1 text-indigo-600">
+                            {m.sources.map((s, idx) => (
+                              <li key={idx}><a href={s.url} target="_blank" rel="noreferrer" className="hover:underline">{s.title}</a></li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                    {loading && <div className="text-sm text-gray-500 animate-pulse">Thinking...</div>}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Ask something..." className="flex-1 border p-2 rounded" onKeyDown={e => e.key === 'Enter' && ask()} />
+                    <button onClick={() => ask()} className="bg-indigo-600 text-white px-4 rounded">Ask</button>
+                    <button onClick={handleVoice} className="bg-emerald-500 text-white px-3 rounded">🎤</button>
+                  </div>
+                </main>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      ReactDOM.render(<TrimurtiPreview />, document.getElementById('root'));
+    </script>
+  </body>
+</html>
