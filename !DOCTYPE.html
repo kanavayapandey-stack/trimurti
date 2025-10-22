@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Trimurti AI Preview</title>
+    <title>Trimurti AI — Research & Creative Assistant</title>
     <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -17,30 +17,26 @@
 
       function TrimurtiPreview() {
         const [user, setUser] = useState(null);
-        const [isSignUp, setIsSignUp] = useState(false);
         const [query, setQuery] = useState('');
         const [messages, setMessages] = useState([
-          { who: 'assistant', text: '<strong>Welcome to Trimurti AI</strong><br/>Ask any research question — I will summarize and show reliable sources.' }
+          { who: 'assistant', text: '<strong>Welcome to Trimurti AI</strong><br/>Ask anything — I’ll summarize and cite trusted sources.' }
         ]);
         const [loading, setLoading] = useState(false);
         const [suggestedQuestions, setSuggestedQuestions] = useState([]);
+        const [memory, setMemory] = useState([]);
+        const [mode, setMode] = useState('research'); // research | creative
 
         const allQuestions = [
-          'Explain CRISPR in simple terms',
-          'Recent advances in quantum computing',
-          'How vaccines are developed',
-          'What is climate change and its causes',
-          'How does machine learning work',
-          'What are black holes',
-          'Explain gene editing',
-          'What is the metaverse',
-          'How do neural networks learn',
-          'What is artificial general intelligence',
-          'Explain blockchain technology',
-          'What are gravitational waves',
-          'What is photosynthesis',
-          'What causes global warming',
-          'How do electric vehicles work'
+          'What is CRISPR and how does it work?',
+          'Explain quantum computing simply',
+          'How are vaccines made?',
+          'What causes global warming?',
+          'How do neural networks learn?',
+          'What is blockchain used for?',
+          'Explain black holes',
+          'What are gravitational waves?',
+          'How does AI impact healthcare?',
+          'What is climate change mitigation?'
         ];
 
         useEffect(() => {
@@ -54,34 +50,42 @@
 
         function loginUser(email) {
           if (!email) return alert('Please enter an email');
-          setUser({ email: email, name: email.split('@')[0] });
-        }
-
-        function handleSuggestedClick(question) {
-          setQuery(question);
-          ask(question);
+          setUser({ email, name: email.split('@')[0] });
         }
 
         async function ask(customQuery) {
           const q = (customQuery || query || '').trim();
           if (!q) return;
-
           setMessages(m => [...m, { who: 'user', text: escapeHtml(q) }]);
+          setMemory(mem => [...new Set([...mem, q])]);
           setQuery('');
           setLoading(true);
 
+          if (mode === 'creative') {
+            const creativeAnswer = `
+              <strong>Creative Summary</strong><br/>
+              "${escapeHtml(q)}" is an intriguing topic! Here's a simplified explanation: 
+              This field is rapidly evolving — new research is expanding what we know every day.
+              <br/><em>For deeper facts, switch to Research Mode.</em>`;
+            setTimeout(() => {
+              setMessages(m => [...m, { who: 'assistant', text: creativeAnswer }]);
+              setLoading(false);
+            }, 900);
+            return;
+          }
+
           try {
-            const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&utf8=&format=json&origin=*`;
+            const searchUrl = \`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=\${encodeURIComponent(q)}&utf8=&format=json&origin=*\`;
             const sresp = await fetch(searchUrl);
             const sjson = await sresp.json();
             const hits = (sjson?.query?.search || []).slice(0, 3);
 
-            if (hits.length === 0) {
+            if (!hits.length) {
               const fallback = {
-                text: `<strong>Quick summary</strong><br/>No specific Wikipedia article found for <em>${escapeHtml(q)}</em>. Try searching directly using the links below.`,
+                text: \`<strong>No direct Wikipedia results</strong><br/>Try these sources:\`,
                 sources: [
-                  { title: 'Wikipedia search results', url: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(q)}` },
-                  { title: 'Google Scholar', url: `https://scholar.google.com/scholar?q=${encodeURIComponent(q)}` }
+                  { title: 'Wikipedia Search', url: \`https://en.wikipedia.org/wiki/Special:Search?search=\${encodeURIComponent(q)}\` },
+                  { title: 'Google Scholar', url: \`https://scholar.google.com/scholar?q=\${encodeURIComponent(q)}\` }
                 ]
               };
               setMessages(m => [...m, { who: 'assistant', ...fallback }]);
@@ -89,67 +93,57 @@
               return;
             }
 
-            const top = hits[0];
-            const title = top.title;
-            const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+            const title = hits[0].title;
+            const summaryUrl = \`https://en.wikipedia.org/api/rest_v1/page/summary/\${encodeURIComponent(title)}\`;
             const presp = await fetch(summaryUrl);
             const pjson = await presp.json();
 
-            const summaryText = pjson.extract_html || (pjson.extract ? escapeHtml(pjson.extract) : '');
-            const pageUrl = pjson.content_urls?.desktop?.page || `https://en.wikipedia.org/?curid=${top.pageid}`;
+            const summaryText = pjson.extract_html || escapeHtml(pjson.extract || '');
+            const pageUrl = pjson.content_urls?.desktop?.page;
+            const more = hits.slice(1).map(h => ({ title: h.title, url: \`https://en.wikipedia.org/?curid=\${h.pageid}\` }));
+            const extra = [{ title: 'Google Scholar', url: \`https://scholar.google.com/scholar?q=\${encodeURIComponent(q)}\` }];
 
-            const additional = hits.slice(1).map(h => ({ title: h.title, url: `https://en.wikipedia.org/?curid=${h.pageid}` }));
-            const extraSources = [
-              { title: 'Google Scholar results', url: `https://scholar.google.com/scholar?q=${encodeURIComponent(q)}` },
-              { title: 'Search in JSTOR', url: `https://www.jstor.org/action/doBasicSearch?Query=${encodeURIComponent(q)}` }
-            ];
-
-            const answer = {
-              text: `<strong>${escapeHtml(title)}</strong><br/>${summaryText || 'No summary available.'}`,
-              sources: [{ title: `Wikipedia — ${title}`, url: pageUrl }, ...additional, ...extraSources]
-            };
-
-            await sleep(600);
-            setMessages(m => [...m, { who: 'assistant', ...answer }]);
+            setMessages(m => [
+              ...m,
+              {
+                who: 'assistant',
+                text: \`<strong>\${title}</strong><br/>\${summaryText}\`,
+                sources: [{ title: \`Wikipedia — \${title}\`, url: pageUrl }, ...more, ...extra]
+              }
+            ]);
           } catch (err) {
             console.error(err);
-            setMessages(m => [...m, { who: 'assistant', text: '<strong>Error</strong><br/>Unable to fetch results. Try again.' }]);
+            setMessages(m => [...m, { who: 'assistant', text: 'Error fetching data. Try again.' }]);
           } finally {
             setLoading(false);
             shuffleQuestions();
           }
         }
 
-        function sleep(ms) {
-          return new Promise(res => setTimeout(res, ms));
-        }
-
         function escapeHtml(str) {
           return (str + '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
+        // 🎤 Voice Input
+        function handleVoice() {
+          const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+          recognition.lang = 'en-US';
+          recognition.start();
+          recognition.onresult = e => {
+            const transcript = e.results[0][0].transcript;
+            setQuery(transcript);
+            ask(transcript);
+          };
+        }
+
         if (!user) {
           return (
-            <div className="min-h-screen bg-gradient-to-br from-blue-100 via-indigo-50 to-pink-100 flex items-center justify-center">
-              <div className="bg-white shadow-2xl rounded-3xl p-8 w-full max-w-md text-center">
-                <div className="text-4xl font-extrabold bg-gradient-to-r from-indigo-600 to-pink-500 text-transparent bg-clip-text mb-2">Trimurti AI</div>
-                <p className="text-gray-600 mb-6">Your trusted AI research companion</p>
-
-                {isSignUp ? (
-                  <>
-                    <input id="signup-email" type="email" placeholder="Email" className="border w-full p-3 rounded mb-3" />
-                    <input id="signup-pass" type="password" placeholder="Create password" className="border w-full p-3 rounded mb-4" />
-                    <button onClick={() => loginUser(document.getElementById('signup-email').value)} className="w-full py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-md mb-3">Create account</button>
-                    <p className="text-sm text-gray-500">Already have an account? <span onClick={() => setIsSignUp(false)} className="text-indigo-600 cursor-pointer">Log in</span></p>
-                  </>
-                ) : (
-                  <>
-                    <input id="login-email" type="email" placeholder="Email" className="border w-full p-3 rounded mb-3" />
-                    <input id="login-pass" type="password" placeholder="Password" className="border w-full p-3 rounded mb-4" />
-                    <button onClick={() => loginUser(document.getElementById('login-email').value)} className="w-full py-3 bg-gradient-to-r from-indigo-600 to-violet-500 text-white font-semibold rounded-lg shadow-md mb-3">Log in</button>
-                    <p className="text-sm text-gray-500">New to Trimurti? <span onClick={() => setIsSignUp(true)} className="text-indigo-600 cursor-pointer">Create account</span></p>
-                  </>
-                )}
+            <div className="h-screen flex items-center justify-center bg-gradient-to-br from-indigo-200 via-purple-200 to-pink-200">
+              <div className="bg-white shadow-xl rounded-2xl p-8 w-96 text-center">
+                <h1 className="text-3xl font-extrabold text-indigo-700 mb-4">Trimurti AI</h1>
+                <p className="text-gray-600 mb-6">Enter your email to begin</p>
+                <input id="login-email" type="email" placeholder="Email" className="border p-3 w-full rounded mb-4" />
+                <button onClick={() => loginUser(document.getElementById('login-email').value)} className="w-full py-3 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition">Continue</button>
               </div>
             </div>
           );
@@ -158,71 +152,57 @@
         return (
           <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-pink-50 p-6 flex flex-col items-center">
             <div className="w-full max-w-6xl">
-              <div className="flex items-center justify-between py-4">
+              <header className="flex items-center justify-between mb-4">
+                <h1 className="text-2xl font-bold text-indigo-700">Trimurti AI</h1>
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-r from-indigo-600 to-pink-500 flex items-center justify-center text-white font-bold text-xl">T</div>
-                  <div>
-                    <div className="text-2xl font-semibold text-gray-800">Trimurti AI</div>
-                    <div className="text-sm text-gray-500">Research assistant · verified sources</div>
-                  </div>
+                  <select value={mode} onChange={e => setMode(e.target.value)} className="border p-2 rounded text-sm">
+                    <option value="research">🔬 Research Mode</option>
+                    <option value="creative">✨ Creative Mode</option>
+                  </select>
+                  <button onClick={() => setUser(null)} className="px-3 py-1 bg-rose-500 text-white rounded">Logout</button>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-sm text-gray-600">{user.email}</div>
-                  <button onClick={() => setUser(null)} className="px-3 py-1 rounded bg-gradient-to-r from-rose-500 to-orange-400 text-white">Logout</button>
-                </div>
-              </div>
+              </header>
 
-              <div className="mt-6 bg-white rounded-2xl shadow-xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-                <aside className="md:col-span-1">
-                  <div className="mb-4">
-                    <div className="text-sm text-gray-500">Ask anything</div>
-                    <div className="mt-2 flex gap-2">
-                      <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Ask a research question..." className="flex-1 p-3 border rounded focus:ring-2 focus:ring-indigo-300 outline-none" />
-                      <button onClick={() => ask()} className="px-3 py-2 bg-gradient-to-r from-emerald-500 to-teal-500 text-white rounded">Ask</button>
-                    </div>
-                  </div>
-
-                  <div className="text-xs text-gray-500">Suggested:</div>
-                  <ul className="mt-2 space-y-2 text-sm">
+              <div className="grid md:grid-cols-3 gap-4">
+                <aside className="bg-white rounded-xl shadow p-4">
+                  <h2 className="font-semibold text-gray-700 mb-2">Suggested Questions</h2>
+                  <ul className="space-y-2">
                     {suggestedQuestions.map((q, i) => (
-                      <li key={i} onClick={() => handleSuggestedClick(q)} className="p-2 rounded border cursor-pointer hover:bg-indigo-50 transition">{q}</li>
+                      <li key={i} className="text-indigo-600 cursor-pointer hover:underline" onClick={() => ask(q)}>{q}</li>
                     ))}
                   </ul>
+
+                  <div className="mt-6">
+                    <h2 className="font-semibold text-gray-700 mb-2">Your Research Memory</h2>
+                    <ul className="space-y-1 text-sm text-gray-600">
+                      {memory.slice(-5).map((m, i) => (
+                        <li key={i}>• {m}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </aside>
 
-                <main className="md:col-span-2 flex flex-col">
-                  <div className="flex-1 overflow-auto p-3 bg-gradient-to-b from-gray-50 to-gray-100 rounded-lg h-[520px]">
+                <main className="md:col-span-2 bg-white rounded-xl shadow p-4 flex flex-col">
+                  <div className="flex-1 overflow-y-auto mb-4">
                     {messages.map((m, i) => (
-                      <div key={i} className={`mb-4 flex ${m.who === 'user' ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`${m.who === 'user' ? 'bg-indigo-50 text-right' : 'bg-white'} p-4 rounded-lg shadow-sm max-w-[86%]`}>
-                          <div dangerouslySetInnerHTML={{ __html: m.text.replace(/\n/g, '<br/>') }} />
-                          {m.sources && (
-                            <div className="mt-3 text-sm text-gray-700">
-                              <div className="font-semibold mb-1">Sources</div>
-                              <ul className="list-disc ml-5 space-y-1">
-                                {m.sources.map((s, idx) => (
-                                  <li key={idx}><a href={s.url} target="_blank" rel="noreferrer" className="text-indigo-600 underline hover:text-indigo-800">{s.title}</a></li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                        </div>
+                      <div key={i} className={\`mb-4 \${m.who === 'user' ? 'text-right' : ''}\`}>
+                        <div className={\`inline-block p-3 rounded-xl \${m.who === 'user' ? 'bg-indigo-100' : 'bg-gray-50'}\`} dangerouslySetInnerHTML={{ __html: m.text }} />
+                        {m.sources && (
+                          <ul className="text-sm mt-1 text-indigo-600">
+                            {m.sources.map((s, idx) => (
+                              <li key={idx}><a href={s.url} target="_blank" rel="noreferrer" className="hover:underline">{s.title}</a></li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     ))}
-
-                    {loading && (
-                      <div className="flex items-center gap-2 text-sm text-gray-500">
-                        <div className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce" />
-                        <div className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce delay-75" />
-                        <div className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce delay-150" />
-                        <div>Thinking…</div>
-                      </div>
-                    )}
+                    {loading && <div className="text-sm text-gray-500 animate-pulse">Thinking...</div>}
                   </div>
 
-                  <div className="mt-4 flex items-center gap-3">
-                    <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Type a follow-up question..." className="flex-1 p-3 border rounded focus:ring-2 focus:ring-indigo-400 outline-none" />
-                    <button onClick={() => ask()} className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-purple-500 text-white rounded">Send</button>
+                  <div className="flex gap-2">
+                    <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Ask something..." className="flex-1 border p-2 rounded" onKeyDown={e => e.key === 'Enter' && ask()} />
+                    <button onClick={() => ask()} className="bg-indigo-600 text-white px-4 rounded">Ask</button>
+                    <button onClick={handleVoice} className="bg-emerald-500 text-white px-3 rounded">🎤</button>
                   </div>
                 </main>
               </div>
@@ -235,3 +215,4 @@
     </script>
   </body>
 </html>
+
